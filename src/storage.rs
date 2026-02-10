@@ -5,7 +5,7 @@ use crate::task::{Task, Folder, Node};
 use chrono::{DateTime, Utc};
 
 #[derive(Debug, Serialize, Deserialize)]
-struct AppState {
+pub struct AppState {
     pub root: Folder,
 }
 
@@ -20,7 +20,7 @@ fn save_state(path: String, state: &AppState) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn load_state(path: String) -> anyhow::Result<AppState> {
+pub fn load_state_from_file(path: String) -> anyhow::Result<AppState> {
     let file = File::open(path)?;
     let reader = BufReader::new(file);
     let state = serde_json::from_reader(reader)?;
@@ -40,9 +40,9 @@ impl AppState {
         Ok(())
     }
 
-    pub fn load_state() {
+    pub fn load_state() -> AppState {
         let path = crate::config::get_state_file_path();
-        load_state(path).unwrap_or_else(|_| AppState::new());
+        load_state_from_file(path).unwrap_or_else(|_| AppState::new())
     }
 }
 
@@ -60,7 +60,7 @@ mod tests_storage {
         let state = AppState { root };
 
         save_state(temp_path.clone(), &state).unwrap();
-        let loaded_state = load_state(temp_path.clone()).unwrap();
+        let loaded_state = load_state_from_file(temp_path.clone()).unwrap();
 
         assert_eq!(loaded_state.root.name(), "Root");
         assert_eq!(loaded_state.root.all().len(), 1);

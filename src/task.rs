@@ -35,6 +35,10 @@ impl Task {
         self.completed = false;
     }
 
+    pub fn toggle_completed(&mut self) {
+        self.completed = !self.completed;
+    }
+
     pub fn content(&self) -> &str{
         &self.content
     }
@@ -52,15 +56,51 @@ impl Task {
     }
 }
 
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
-
+#[derive(Debug, serde::Serialize, serde::Deserialize, Clone)]
 pub enum Node {
     Task(Task),
     Folder(Folder),
 }
 
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+impl Node {
+    pub fn is_task(&self) -> bool {
+        matches!(self, Node::Task(_))
+    }
 
+    pub fn is_folder(&self) -> bool {
+        matches!(self, Node::Folder(_))
+    }
+
+    pub fn as_task(&self) -> Option<&Task> {
+        match self {
+            Node::Task(task) => Some(task),
+            _ => None,
+        }
+    }
+
+    pub fn as_task_mut(&mut self) -> Option<&mut Task> {
+        match self {
+            Node::Task(task) => Some(task),
+            _ => None,
+        }
+    }
+
+    pub fn as_folder(&self) -> Option<&Folder> {
+        match self {
+            Node::Folder(folder) => Some(folder),
+            _ => None,
+        }
+    }
+
+    pub fn as_folder_mut(&mut self) -> Option<&mut Folder> {
+        match self {
+            Node::Folder(folder) => Some(folder),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize, Clone)]
 pub struct Folder {
     id: Uuid,
     pub name: String,
@@ -108,6 +148,34 @@ impl Folder {
 
     pub fn all(&self) -> &Vec<Node> {
         &self.children
+    }
+
+    pub fn children_mut(&mut self) -> &mut Vec<Node> {
+        &mut self.children
+    }
+
+    pub fn get_child(&self, index: usize) -> Option<&Node> {
+        self.children.get(index)
+    }
+
+    pub fn get_child_mut(&mut self, index: usize) -> Option<&mut Node> {
+        self.children.get_mut(index)
+    }
+
+    pub fn remove_child_at(&mut self, index: usize) -> Option<Node> {
+        if index < self.children.len() {
+            Some(self.children.remove(index))
+        } else {
+            None
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.children.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.children.is_empty()
     }
 }
 
