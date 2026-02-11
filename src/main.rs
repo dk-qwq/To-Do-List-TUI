@@ -6,7 +6,7 @@ mod utils;
 
 use app::{App, Mode};
 use crossterm::{
-    event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyEvent},
+    event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyEvent, KeyEventKind},
     execute,
     terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
 };
@@ -66,7 +66,10 @@ fn run_app<B: ratatui::backend::Backend>(
 
         if event::poll(std::time::Duration::from_millis(100))? {
             if let Event::Key(key) = event::read()? {
-                handle_key_event(app, key);
+                // 仅处理按键按下事件，防止 Windows 下的重复事件
+                if key.kind == KeyEventKind::Press {
+                    handle_key_event(app, key);
+                }
             }
         }
     }
@@ -76,6 +79,7 @@ fn run_app<B: ratatui::backend::Backend>(
 
 /// 分发键盘事件到对应的处理函数
 fn handle_key_event(app: &mut App, key: KeyEvent) {
+
     match app.mode {
         Mode::Normal => app::handle_normal_mode(app, key),
         Mode::InsertTask => app::handle_insert_task_mode(app, key),

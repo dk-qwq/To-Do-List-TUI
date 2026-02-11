@@ -87,6 +87,9 @@ cargo run --release
 
 # 或直接运行编译好的可执行文件
 ./target/release/to_do_list
+
+# 构建 windows 下的可执行文件
+cargo build --release --target x86_64-pc-windows-gnu
 ```
 
 ## 数据文件
