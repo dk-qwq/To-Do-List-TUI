@@ -1,8 +1,10 @@
-mod task;
+mod app;
 mod config;
 mod storage;
-mod app;
+mod task;
+mod utils;
 
+use app::{App, Mode};
 use crossterm::{
     event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyEvent},
     execute,
@@ -12,12 +14,14 @@ use ratatui::{
     backend::CrosstermBackend,
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
+    text::{Line, Span},
     widgets::{Block, Borders, List, ListItem, Paragraph},
     Frame, Terminal,
 };
 use std::io;
-use app::{App, Mode};
 use task::Node;
+use unicode_width::UnicodeWidthStr;
+use utils::EllipsisPosition;
 
 fn main() -> Result<(), io::Error> {
     // 设置终端
@@ -85,9 +89,9 @@ fn ui(f: &mut Frame, app: &mut App) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(3),      // 标题栏
-            Constraint::Min(0),          // 内容列表区域
-            Constraint::Length(3),       // 底部提示栏
+            Constraint::Length(3), // 标题栏
+            Constraint::Min(0),    // 内容列表区域
+            Constraint::Length(3), // 底部提示栏
         ])
         .split(f.area());
 
@@ -106,14 +110,18 @@ fn render_header(f: &mut Frame, app: &App, area: Rect) {
     let task_total = app.task_count();
     let task_completed = app.completed_count();
     let path = app.current_path();
-    
+
     let title = format!(
         "TODO LIST ({} / {} done) | Path: {}",
         task_completed, task_total, path
     );
 
     let header = Paragraph::new(title)
-        .style(Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD))
+        .style(
+            Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD),
+        )
         .block(Block::default().borders(Borders::ALL));
 
     f.render_widget(header, area);
@@ -133,8 +141,8 @@ fn render_item_list(f: &mut Frame, app: &mut App, area: Rect) {
         .take(list_height)
         .map(|(i, node)| {
             let pointer = if i == app.selected_index { ">" } else { " " };
-            
-            let (icon, text, style_color) = match node {
+
+            let (icon, text, date, style_color) = match node {
                 Node::Task(task) => {
                     let status = if task.is_completed() { "[x]" } else { "[ ]" };
                     let color = if task.is_completed() {
@@ -142,14 +150,34 @@ fn render_item_list(f: &mut Frame, app: &mut App, area: Rect) {
                     } else {
                         Color::White
                     };
-                    (status, task.content(), color)
+                    (status, task.content(), task.created_at(), color)
                 }
-                Node::Folder(folder) => {
-                    ("[DIR]", folder.name.as_str(), Color::Yellow)
-                }
+                Node::Folder(folder) => (
+                    "[DIR]",
+                    folder.name.as_str(),
+                    folder.created_at(),
+                    Color::Yellow,
+                ),
             };
 
-            let line_text = format!("{} {} {}", pointer, icon, text);
+            let pre_text = format!("{} {}", pointer, icon);
+
+            let inner_width = area.width.saturating_sub(2) as usize;
+            let left_width = pre_text.width();
+            let right_width = date.width();
+            let mid_width = inner_width - left_width - right_width - 2;
+
+            let display_text = utils::truncate(text, mid_width, EllipsisPosition::End);
+
+            let space_width = inner_width - left_width - right_width - 1 - display_text.width();
+
+            let line = Line::from(vec![
+                Span::raw(pre_text),
+                Span::raw(" "),
+                Span::raw(display_text),
+                Span::raw(" ".repeat(space_width)),
+                Span::raw(date),
+            ]);
 
             let style = if i == app.selected_index {
                 // 选中行：反色高亮
@@ -162,14 +190,14 @@ fn render_item_list(f: &mut Frame, app: &mut App, area: Rect) {
                 Style::default().fg(style_color)
             };
 
-            ListItem::new(line_text).style(style)
+            ListItem::new(line).style(style)
         })
         .collect();
 
     let list = List::new(items).block(
         Block::default()
             .borders(Borders::ALL)
-            .title(format!("Items ({})", folder.len()))
+            .title(format!("Items ({})", folder.len())),
     );
 
     f.render_widget(list, area);
@@ -179,33 +207,49 @@ fn render_item_list(f: &mut Frame, app: &mut App, area: Rect) {
 fn render_footer(f: &mut Frame, app: &App, area: Rect) {
     let footer_style = match app.mode {
         Mode::Normal => Style::default().fg(Color::Green),
-        Mode::InsertTask | Mode::InsertFolder => {
-            Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)
-        }
+        Mode::InsertTask | Mode::InsertFolder => Style::default()
+            .fg(Color::Yellow)
+            .add_modifier(Modifier::BOLD),
     };
 
     match app.mode {
         Mode::Normal => {
-            let footer_text = "j/k:移动  g/G:首/尾  x:完成  d:删除  i:新增任务  a:新增文件夹  l/Enter:进入  h:返回  q:退出";
+            let footer_text = "j/k:移动  g/G:首/尾  x:完成  d:删除  i:新增任务  a:新增文件夹  l/Enter:进入  h/Backspace:返回  q:退出";
             let footer = Paragraph::new(footer_text)
                 .style(footer_style)
                 .block(Block::default().borders(Borders::ALL));
             f.render_widget(footer, area);
         }
-        Mode::InsertTask => {
-            let hint_text = "输入任务内容，Enter确认，Esc取消";
-            let display_text = format!("{} | {}", app.input_buffer, hint_text);
-            let footer = Paragraph::new(display_text)
+        Mode::InsertTask | Mode::InsertFolder => {
+            let hint_text = match app.mode {
+                Mode::InsertTask => "| 输入任务内容，Enter确认，Esc取消",
+                Mode::InsertFolder => "| 输入文件夹名称，Enter确认，Esc取消",
+                _ => unreachable!(),
+            };
+
+            let inner_width = area.width.saturating_sub(2) as usize;
+
+            use unicode_width::UnicodeWidthStr;
+            let mut left_width = UnicodeWidthStr::width(app.input_buffer.as_str());
+            let right_width = UnicodeWidthStr::width(hint_text);
+            left_width = std::cmp::min(left_width, inner_width - right_width);
+
+            let display_text =
+                utils::truncate(&app.input_buffer, left_width, EllipsisPosition::Start);
+
+            let space_width = inner_width
+                .saturating_sub(left_width)
+                .saturating_sub(right_width);
+
+            let line = Line::from(vec![
+                Span::raw(display_text),
+                Span::raw(" ".repeat(space_width)),
+                Span::raw(hint_text),
+            ]);
+
+            let footer = Paragraph::new(line)
                 .style(footer_style)
-                .block(Block::default().borders(Borders::ALL).title("输入框"));
-            f.render_widget(footer, area);
-        }
-        Mode::InsertFolder => {
-            let hint_text = "输入文件夹名称，Enter确认，Esc取消";
-            let display_text = format!("{} | {}", app.input_buffer, hint_text);
-            let footer = Paragraph::new(display_text)
-                .style(footer_style)
-                .block(Block::default().borders(Borders::ALL).title("输入框"));
+                .block(Block::default().borders(Borders::ALL));
             f.render_widget(footer, area);
         }
     }
