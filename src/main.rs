@@ -24,15 +24,15 @@ use unicode_width::UnicodeWidthStr;
 use utils::EllipsisPosition;
 
 fn main() -> Result<(), io::Error> {
+    // Refuse unreadable or invalid state before changing terminal modes.
+    let mut app = App::new().map_err(|err| io::Error::other(format!("{err:#}")))?;
+
     // 设置终端
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen, EnableMouseCapture)?;
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
-
-    // 创建应用状态
-    let mut app = App::new();
 
     // 运行应用
     let res = run_app(&mut terminal, &mut app);
@@ -209,6 +209,13 @@ fn render_item_list(f: &mut Frame, app: &mut App, area: Rect) {
 
 /// 渲染底部提示栏
 fn render_footer(f: &mut Frame, app: &App, area: Rect) {
+    if app.mode == Mode::Normal {
+        if let Some(error) = &app.save_error {
+            let text = format!("未保存  r:重试  q:保存后退出  Q:放弃退出 | {error}");
+            f.render_widget(Paragraph::new(text).style(Style::default().fg(Color::Red)), area);
+            return;
+        }
+    }
     let footer_style = match app.mode {
         Mode::Normal => Style::default().fg(Color::Green),
         Mode::InsertTask | Mode::InsertFolder => Style::default()

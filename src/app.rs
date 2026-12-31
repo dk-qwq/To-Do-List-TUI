@@ -18,22 +18,21 @@ pub struct App {
     pub mode: Mode,
     pub input_buffer: String,
     pub should_quit: bool,
+    pub save_error: Option<String>,
 }
 
 impl App {
-    pub fn new() -> Self {
-        // 尝试加载已保存的状态，如果失败则创建新的
-        let state = AppState::load_state();
-        
-        Self {
-            state,
+    pub fn new() -> anyhow::Result<Self> {
+        Ok(Self {
+            state: AppState::load_state()?,
             folder_path: Vec::new(),  // 从根文件夹开始
             selected_index: 0,
             scroll_offset: 0,
             mode: Mode::Normal,
             input_buffer: String::new(),
             should_quit: false,
-        }
+            save_error: None,
+        })
     }
 
     /// 获取当前文件夹的可变引用（使用 unsafe 代码绕过借用检查）
@@ -222,8 +221,15 @@ impl App {
     }
 
     /// 保存状态到文件
-    pub fn save_state(&self) {
-        let _ = self.state.save_state();
+    pub fn save_state(&mut self) {
+        self.save_error = self.state.save_state().err().map(|err| format!("{err:#}"));
+    }
+
+    fn request_quit(&mut self) {
+        if self.save_error.is_some() {
+            self.save_state();
+        }
+        self.should_quit = self.save_error.is_none();
     }
 }
 
@@ -232,7 +238,9 @@ pub fn handle_normal_mode(app: &mut App, key: crossterm::event::KeyEvent) {
     use crossterm::event::{KeyCode, KeyModifiers};
     
     match key.code {
-        KeyCode::Char('q') => app.should_quit = true,
+        KeyCode::Char('q') => app.request_quit(),
+        KeyCode::Char('r') if app.save_error.is_some() => app.save_state(),
+        KeyCode::Char('Q') if app.save_error.is_some() => app.should_quit = true,
         KeyCode::Char('j') => app.move_up(),
         KeyCode::Char('k') => app.move_down(),
         KeyCode::Char('g') => app.jump_to_top(),
@@ -250,7 +258,7 @@ pub fn handle_normal_mode(app: &mut App, key: crossterm::event::KeyEvent) {
         KeyCode::Char('l') | KeyCode::Enter => app.enter_folder(),
         KeyCode::Char('h') | KeyCode::Backspace => app.go_back(),
         KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-            app.should_quit = true;
+            app.request_quit();
         }
         _ => {}
     }
